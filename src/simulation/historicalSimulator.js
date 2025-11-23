@@ -3,13 +3,32 @@ import logger from '../logger.js';
 import { config } from '../config.js';
 
 export class HistoricalSimulator {
-  constructor(initialBalance = 1000) {
+  constructor(params = {}) {
+    const {
+      initialBalance = 1000,
+      startDate,
+      endDate,
+      buyAmount,
+      takeProfitPercent,
+      stopLossPercent,
+      maxOpenTrades,
+      minLiquidityUSDT
+    } = params;
+
     this.balance = initialBalance;
     this.initialBalance = initialBalance;
+    this.startDate = startDate;
+    this.endDate = endDate;
+    this.buyAmount = buyAmount;
+    this.takeProfitPercent = takeProfitPercent;
+    this.stopLossPercent = stopLossPercent;
+    this.maxOpenTrades = maxOpenTrades;
+    this.minLiquidityUSDT = minLiquidityUSDT;
     this.trades = [];
     this.activeTrades = new Map();
     this.currentTime = null;
     this.priceHistory = new Map();
+    this.listings = [];
   }
 
   async loadHistoricalData(startDate, endDate) {
@@ -25,6 +44,11 @@ export class HistoricalSimulator {
   async runSimulation(parameters = config) {
     const runId = `sim_${Date.now()}`;
     logger.info(`Starting simulation run: ${runId}`);
+
+    // Завантажуємо історичні дані якщо вони ще не завантажені
+    if (this.listings.length === 0 && this.startDate && this.endDate) {
+      await this.loadHistoricalData(this.startDate, this.endDate);
+    }
     
     for (const listing of this.listings) {
       this.currentTime = listing.listingTime;
@@ -135,32 +159,34 @@ export class HistoricalSimulator {
   analyzeResults(runId, parameters) {
     const winningTrades = this.trades.filter(t => t.profitLoss > 0);
     const losingTrades = this.trades.filter(t => t.profitLoss <= 0);
-    
+
     const totalProfit = ((this.balance - this.initialBalance) / this.initialBalance * 100);
-    
+
     const profits = this.trades.map(t => t.profitLoss || 0);
     const maxDrawdown = this.calculateMaxDrawdown();
     const sharpeRatio = this.calculateSharpeRatio(profits);
-    
-    const bestTrade = this.trades.reduce((best, trade) => 
+
+    const bestTrade = this.trades.reduce((best, trade) =>
       (!best || trade.profitLoss > best.profitLoss) ? trade : best, null
     );
-    
-    const worstTrade = this.trades.reduce((worst, trade) => 
+
+    const worstTrade = this.trades.reduce((worst, trade) =>
       (!worst || trade.profitLoss < worst.profitLoss) ? trade : worst, null
     );
-    
+
     return {
       runId,
+      timestamp: Date.now(),
       parameters,
       totalTrades: this.trades.length,
       winningTrades: winningTrades.length,
       losingTrades: losingTrades.length,
       totalProfit,
+      finalBalance: this.balance,
       maxDrawdown,
       sharpeRatio,
       winRate: (winningTrades.length / this.trades.length * 100) || 0,
-      avgProfit: winningTrades.length > 0 ? 
+      avgProfit: winningTrades.length > 0 ?
         winningTrades.reduce((sum, t) => sum + t.profitLoss, 0) / winningTrades.length : 0,
       avgLoss: losingTrades.length > 0 ?
         losingTrades.reduce((sum, t) => sum + Math.abs(t.profitLoss), 0) / losingTrades.length : 0,

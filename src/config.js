@@ -31,6 +31,9 @@ export const config = {
   BUY_AMOUNT_USDT: parseFloat(process.env.BUY_AMOUNT_USDT || '100'),
   TAKE_PROFIT_PERCENT: parseFloat(process.env.TAKE_PROFIT_PERCENT || '0.02'),
   STOP_LOSS_PERCENT: parseFloat(process.env.STOP_LOSS_PERCENT || '0.01'),
+  MAX_OPEN_TRADES: parseInt(process.env.MAX_OPEN_TRADES || '2'),
+  MIN_LIQUIDITY_USDT: parseFloat(process.env.MIN_LIQUIDITY_USDT || '10000'),
+  BINANCE_FEE: parseFloat(process.env.BINANCE_FEE || '0.001'), // 0.1% комісія Binance
   SCAN_INTERVAL_MS: parseInt(process.env.SCAN_INTERVAL_MS || '60000'), // 1 хвилина за замовчуванням 1
 
   // Налаштування логування
@@ -38,6 +41,7 @@ export const config = {
   LOG_FILE: process.env.LOG_FILE || 'bot.log'
 };
 
-// Валідація тільки для non-simulation режимівif (currentMode() !== 'simulation' && (!config.BINANCE_API_KEY || !config.BINANCE_API_SECRET)) {
+// Валідація тільки для non-simulation режимів
+if (currentMode() !== 'simulation' && (!config.BINANCE_API_KEY || !config.BINANCE_API_SECRET)) {
   throw new Error(`❌ API credentials not set for ${currentMode()} mode!`);
-
+}

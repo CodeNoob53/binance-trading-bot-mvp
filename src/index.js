@@ -48,12 +48,12 @@ async function performStartupChecks() {
     logger.info('Checking Binance API connection...');
     try {
       const exchangeInfo = await binance.getExchangeInfo();
-      logger.info(`✅ Successfully connected to Binance API. Found ${exchangeInfo.symbols.length} trading pairs.`);
+      logger.info(`✅ Successfully connected to Binance API. Found ${exchangeInfo.length} trading pairs.`);
       
       // Перевірка балансу
       logger.info('Checking account balance...');
       const balance = await binance.getBalance();
-      logger.info(`✅ Account balance retrieved. USDT available: ${balance.available}`);
+      logger.info(`✅ Account balance retrieved. USDT available: ${balance}`);
     } catch (error) {
       logger.error('❌ Failed to connect to Binance API:', error);
       process.exit(1);

@@ -74,10 +74,12 @@ export const getBalance = async (asset = 'USDT') => {
   if (isSimulation()) {
     return parseFloat(mockData.balance[asset]?.available || 0);
   }
-  
+
   const client = await initializeBinanceClient();
-  const balances = await client.balance();
-  return parseFloat(balances[asset]?.available || 0);
+  const response = await client.account();
+  const balances = response.data.balances;
+  const assetBalance = balances.find(b => b.asset === asset);
+  return parseFloat(assetBalance?.free || 0);
 };
 
 /**
@@ -100,40 +102,178 @@ export const getKlines = async (symbol, interval, startTime, endTime, limit = 10
 };
 
 // Binance API helper methods
+
+/**
+ * Перевіряє ліквідність символу через 24h ticker
+ * @param {string} symbol - Торгова пара
+ * @returns {Promise<number>} Об'єм торгівлі в USDT за 24h
+ */
 export const checkLiquidity = async (symbol) => {
+  if (isSimulation()) {
+    return 1000000; // Mock liquidity для симуляції
+  }
+
   const client = await initializeBinanceClient();
-  return client.checkLiquidity(symbol);
+  const response = await client.ticker24hr(symbol);
+  const ticker = response.data;
+  return parseFloat(ticker.quoteVolume || 0);
 };
 
+/**
+ * Отримує поточну ціну символу
+ * @param {string} symbol - Торгова пара
+ * @returns {Promise<number>} Поточна ціна
+ */
 export const getPrice = async (symbol) => {
+  if (isSimulation()) {
+    return 100; // Mock ціна для симуляції
+  }
+
   const client = await initializeBinanceClient();
-  const data = await client.getPrice(symbol);
-  return parseFloat(data.price ?? data?.data?.price);
+  const response = await client.tickerPrice(symbol);
+  return parseFloat(response.data.price);
 };
 
-export const marketBuy = async (symbol, quantity) => {
+/**
+ * Розміщує ринковий ордер на купівлю
+ * @param {string} symbol - Торгова пара
+ * @param {number} quoteOrderQty - Сума в USDT для купівлі
+ * @returns {Promise<Object>} Результат ордера
+ */
+export const marketBuy = async (symbol, quoteOrderQty) => {
+  if (isSimulation()) {
+    logger.info(`[SIMULATION] Market buy ${symbol} for ${quoteOrderQty} USDT`);
+    return {
+      data: {
+        orderId: Math.floor(Math.random() * 1000000),
+        symbol,
+        status: 'FILLED',
+        executedQty: (quoteOrderQty / 100).toFixed(6),
+        cummulativeQuoteQty: quoteOrderQty,
+        fills: [{
+          price: '100',
+          qty: (quoteOrderQty / 100).toFixed(6),
+          commission: (quoteOrderQty * 0.001).toFixed(6),
+          commissionAsset: 'USDT'
+        }]
+      }
+    };
+  }
+
   const client = await initializeBinanceClient();
-  return client.marketBuy(symbol, quantity);
+  return await client.newOrder(symbol, 'BUY', 'MARKET', {
+    quoteOrderQty: quoteOrderQty.toFixed(2)
+  });
 };
 
+/**
+ * Розміщує лімітний ордер на продаж
+ * @param {string} symbol - Торгова пара
+ * @param {number} quantity - Кількість для продажу
+ * @param {number} price - Ціна продажу
+ * @returns {Promise<Object>} Результат ордера
+ */
 export const placeLimitSell = async (symbol, quantity, price) => {
+  if (isSimulation()) {
+    logger.info(`[SIMULATION] Limit sell ${quantity} ${symbol} at ${price}`);
+    return {
+      data: {
+        orderId: Math.floor(Math.random() * 1000000),
+        symbol,
+        status: 'NEW',
+        side: 'SELL',
+        type: 'LIMIT',
+        price: price.toString(),
+        origQty: quantity.toString()
+      }
+    };
+  }
+
   const client = await initializeBinanceClient();
-  return client.placeLimitSell(symbol, quantity, price);
+  return await client.newOrder(symbol, 'SELL', 'LIMIT', {
+    quantity: quantity.toString(),
+    price: price.toString(),
+    timeInForce: 'GTC'
+  });
 };
 
+/**
+ * Розміщує стоп-лосс ордер
+ * @param {string} symbol - Торгова пара
+ * @param {number} quantity - Кількість
+ * @param {number} stopPrice - Ціна активації стоп-лосса
+ * @param {number} limitPrice - Лімітна ціна після активації
+ * @returns {Promise<Object>} Результат ордера
+ */
 export const placeStopLoss = async (symbol, quantity, stopPrice, limitPrice) => {
+  if (isSimulation()) {
+    logger.info(`[SIMULATION] Stop-loss ${quantity} ${symbol} at stop ${stopPrice}, limit ${limitPrice}`);
+    return {
+      data: {
+        orderId: Math.floor(Math.random() * 1000000),
+        symbol,
+        status: 'NEW',
+        side: 'SELL',
+        type: 'STOP_LOSS_LIMIT',
+        stopPrice: stopPrice.toString(),
+        price: limitPrice.toString(),
+        origQty: quantity.toString()
+      }
+    };
+  }
+
   const client = await initializeBinanceClient();
-  return client.placeStopLoss(symbol, quantity, stopPrice, limitPrice);
+  return await client.newOrder(symbol, 'SELL', 'STOP_LOSS_LIMIT', {
+    quantity: quantity.toString(),
+    price: limitPrice.toString(),
+    stopPrice: stopPrice.toString(),
+    timeInForce: 'GTC'
+  });
 };
 
+/**
+ * Отримує статус ордера
+ * @param {string} symbol - Торгова пара
+ * @param {string|number} orderId - ID ордера
+ * @returns {Promise<Object>} Статус ордера
+ */
 export const getOrderStatus = async (symbol, orderId) => {
+  if (isSimulation()) {
+    // В симуляції випадково повертаємо статуси
+    const statuses = ['NEW', 'FILLED', 'PARTIALLY_FILLED'];
+    return {
+      data: {
+        orderId,
+        symbol,
+        status: statuses[Math.floor(Math.random() * statuses.length)]
+      }
+    };
+  }
+
   const client = await initializeBinanceClient();
-  return client.getOrderStatus(symbol, orderId);
+  return await client.getOrder(symbol, { orderId });
 };
 
+/**
+ * Скасовує ордер
+ * @param {string} symbol - Торгова пара
+ * @param {string|number} orderId - ID ордера
+ * @returns {Promise<Object>} Результат скасування
+ */
 export const cancelOrder = async (symbol, orderId) => {
+  if (isSimulation()) {
+    logger.info(`[SIMULATION] Cancel order ${orderId} for ${symbol}`);
+    return {
+      data: {
+        orderId,
+        symbol,
+        status: 'CANCELED'
+      }
+    };
+  }
+
   const client = await initializeBinanceClient();
-  return client.cancelOrder(symbol, orderId);
+  return await client.cancelOrder(symbol, { orderId });
 };
 
 export default {

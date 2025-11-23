@@ -148,6 +148,160 @@ export const getKlines = async (symbol, interval, startTime, endTime) => {
   );
 };
 
+// Функції для роботи з відомими символами
+export const getKnownSymbols = async () => {
+  const result = await getAsync('SELECT GROUP_CONCAT(symbol) as symbols FROM (SELECT DISTINCT symbol FROM listing_history)');
+  if (!result || !result.symbols) {
+    return [];
+  }
+  return result.symbols.split(',');
+};
+
+export const saveKnownSymbols = async (symbols) => {
+  // Зберігаємо нові символи в listing_history з базовими даними
+  for (const symbol of symbols) {
+    const exists = await getAsync('SELECT symbol FROM listing_history WHERE symbol = ?', [symbol]);
+    if (!exists) {
+      await runAsync(
+        'INSERT INTO listing_history (symbol, listingTime) VALUES (?, ?)',
+        [symbol, Date.now()]
+      );
+    }
+  }
+};
+
+// Функції для роботи з трейдами
+export const saveTrade = async (tradeData) => {
+  const {
+    symbol,
+    mode,
+    buyPrice,
+    buyQuantity,
+    buyOrderId,
+    tpOrderId,
+    slOrderId,
+    entryTime,
+    volume24h,
+    priceChange24h,
+    isNewListing,
+    initialPrice,
+    category,
+    buyCommission
+  } = tradeData;
+
+  const now = new Date();
+  const entryHourOfDay = now.getHours();
+  const entryDayOfWeek = now.getDay();
+  const entryMonth = now.getMonth();
+
+  const sql = `
+    INSERT INTO trades (
+      symbol, mode, buyPrice, buyQuantity, buyOrderId, tpOrderId, slOrderId,
+      status, entryTime, volume24h, priceChange24h, entryHourOfDay,
+      entryDayOfWeek, entryMonth, isNewListing, initialPrice, category, buyCommission
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `;
+
+  const result = await runAsync(sql, [
+    symbol, mode, buyPrice, buyQuantity, buyOrderId, tpOrderId, slOrderId,
+    entryTime, volume24h, priceChange24h, entryHourOfDay, entryDayOfWeek,
+    entryMonth, isNewListing, initialPrice, category, buyCommission
+  ]);
+
+  return result;
+};
+
+export const getActiveTrades = async () => {
+  return await allAsync('SELECT * FROM trades WHERE status = ?', ['ACTIVE']);
+};
+
+export const updateTrade = async (id, updateData) => {
+  const fields = [];
+  const values = [];
+
+  for (const [key, value] of Object.entries(updateData)) {
+    fields.push(`${key} = ?`);
+    values.push(value);
+  }
+
+  values.push(id);
+
+  const sql = `UPDATE trades SET ${fields.join(', ')} WHERE id = ?`;
+  return await runAsync(sql, values);
+};
+
+// Функції для роботи з історією лістингів
+export const getListingHistory = async (startTime, endTime) => {
+  if (startTime && endTime) {
+    return await allAsync(
+      'SELECT * FROM listing_history WHERE listingTime BETWEEN ? AND ? ORDER BY listingTime ASC',
+      [startTime, endTime]
+    );
+  }
+  return await allAsync('SELECT * FROM listing_history ORDER BY listingTime ASC');
+};
+
+export const saveListingHistory = async (listingData) => {
+  const {
+    symbol,
+    listingTime,
+    initialPrice,
+    price1h,
+    price24h,
+    price48h,
+    maxPrice48h,
+    minPrice48h,
+    volume48h,
+    category
+  } = listingData;
+
+  const sql = `
+    INSERT OR REPLACE INTO listing_history (
+      symbol, listingTime, initialPrice, price1h, price24h, price48h,
+      maxPrice48h, minPrice48h, volume48h, category
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `;
+
+  return await runAsync(sql, [
+    symbol, listingTime, initialPrice, price1h, price24h, price48h,
+    maxPrice48h, minPrice48h, volume48h, category
+  ]);
+};
+
+// Функції для роботи з результатами симуляції
+export const saveSimulationResult = async (resultData) => {
+  const {
+    runId,
+    timestamp,
+    parameters,
+    totalTrades,
+    winningTrades,
+    losingTrades,
+    totalProfit,
+    maxDrawdown,
+    sharpeRatio,
+    winRate,
+    avgProfit,
+    avgLoss,
+    bestTrade,
+    worstTrade
+  } = resultData;
+
+  const sql = `
+    INSERT OR REPLACE INTO simulation_results (
+      runId, timestamp, parameters, totalTrades, winningTrades, losingTrades,
+      totalProfit, maxDrawdown, sharpeRatio, winRate, avgProfit, avgLoss,
+      bestTrade, worstTrade
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `;
+
+  return await runAsync(sql, [
+    runId, timestamp, JSON.stringify(parameters), totalTrades, winningTrades,
+    losingTrades, totalProfit, maxDrawdown, sharpeRatio, winRate, avgProfit,
+    avgLoss, JSON.stringify(bestTrade), JSON.stringify(worstTrade)
+  ]);
+};
+
 // Ініціалізація схеми при запуску
 initSchema().catch(err => {
   logger.error('Failed to initialize database schema:', err);
